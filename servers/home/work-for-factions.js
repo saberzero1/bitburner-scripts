@@ -1853,10 +1853,14 @@ async function isValidInterruption(ns, currentWork = null) {
         }
     }
     // If bladeburner is currently active, but we do not yet have The Blade's Simulacrum, we may choose to we pause working.
+    // Not in BN12: rank is divided by 1.02^level there, while faction work (Stanek rep layout, x133 faction_rep at BN12.181)
+    // feeds the 40-aug / 2.5M x 1.02^level rep Daedalus route that replaced the labyrinth Red Pill (game v3.0.2).
+    // Bladeburner still advances through sleeves and hashes.
     else if (
         7 in dictSourceFiles &&
         !hasSimulacrum &&
-        !options["no-bladeburner-check"]
+        !options["no-bladeburner-check"] &&
+        currentBitnode != 12
     ) {
         // Heuristic: If we're in a gang, its rep will give us access to most augs, we can take a break from working in favour of bladeburner progress
         //       Also, if we're done all "priority" work (scope >= 2), consider letting Bladeburner take over
