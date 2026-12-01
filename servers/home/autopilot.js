@@ -19,6 +19,9 @@ import {
     jsonReplacer,
 } from "./helpers.js";
 
+const LAB_AUGS = ["The W1ngs of Icarus", "The B00ts of Perseus", "The H4mmer of Daedalus", "The St4ff of Asclepius",
+    "The L4w of Bayes", "The B1ade of Solomonoff"];
+
 const argsSchema = [
     // The set of all command line arguments
     ["next-bn", 0], // If we destroy the current BN, the next BN to start
@@ -35,7 +38,8 @@ const argsSchema = [
             "The H4mmer of Daedalus",
             "The L4w of Bayes",
             "The B1ade of Solomonoff",
-            "The Thr3ad of Ariadne",
+            // (Not The Thr3ad of Ariadne: since game v3.0.2 BN12's labyrinths stop at the six above and the bonus lab gives
+            // Threads, +1% all stats each. Installing for them alone reset the run every 7-25 min, BN12.181.)
         ],
     ], // or... automatically install as soon as we can afford one of these augmentations
     ["disable-hacking-stanek", false], // After The Red Pill, keep Stanek's normal layout instead of the hacking-only one
@@ -1971,7 +1975,11 @@ export async function main(ns) {
         // while charisma is barely above the requirement (BN12.79: Eternal found 32 min in at 3108/3000 charisma, not
         // solved by the 60-minute cap; the next install, at 4152, solved it in minutes)
         const darknetHoldMs = options["darknet-install-hold-minutes"] * 60_000 * (dnet?.lab ? 4 / 3 : 1); // 90 -> 120 min
-        if (darknetHoldMs > 0 && !installedAugmentations.includes(augTRP) && getTimeInAug() < darknetHoldMs) {
+        // Only while a labyrinth still gates something: the six lab augs, then (where a lab gives it) The Red Pill. BN8
+        // and BN12 (game v3.0.2+) give no Red Pill from labs; after the B1ade only the bonus lab (Threads) is left.
+        const labTRP = ![8, 12].includes(resetInfo.currentNode);
+        const labsLeft = LAB_AUGS.some((a) => !installedAugmentations.includes(a)) || (labTRP && !installedAugmentations.includes(augTRP));
+        if (darknetHoldMs > 0 && labsLeft && getTimeInAug() < darknetHoldMs) {
             const pending = [...facmanOutput.affordable_augs, ...facmanOutput.awaiting_install_augs];
             const labRewardPending = options["install-for-augs"].some((a) => pending.includes(a));
             const dnetCurrent = dnet && dnet.t > resetInfo.lastAugReset && Date.now() - dnet.t < 10 * 60_000;
