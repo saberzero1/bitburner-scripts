@@ -1204,11 +1204,13 @@ export async function main(ns) {
                 // rep: add the reputation fragment (and the hacking pair, for hacking work) beside the charisma ring when
                 // the grid fits them (stanek.js.create.js --rep falls back to --charisma otherwise)
                 const repLayout = [8, 12].includes(resetInfo.currentNode);
-                const want = repLayout ? [0, 1, 18, 25] : [18];
-                if (want.some((id) => !ids.includes(id)) || ids.some((id) => id < 100 && !want.includes(id))) {
-                    log(ns, `INFO: Switching Stanek's Gift to the ${repLayout ? "reputation" : "charisma"} layout.`, true);
+                // (--full: on the capped 25x24+ grid nearly every fragment with full rings, crime 28 included; it falls back
+                // to --rep, then --charisma, on smaller grids)
+                const want = repLayout ? [0, 1, 18, 25, 28] : [18];
+                if (want.some((id) => !ids.includes(id)) || (!repLayout && ids.some((id) => id < 100 && !want.includes(id)))) {
+                    log(ns, `INFO: Switching Stanek's Gift to the ${repLayout ? "full" : "charisma"} layout.`, true);
                     if (findScript("stanek.js")) await killScript(ns, "stanek.js");
-                    const pid = launchScriptHelper(ns, "stanek.js.create.js", ["--clear", repLayout ? "--rep" : "--charisma"]);
+                    const pid = launchScriptHelper(ns, "stanek.js.create.js", ["--clear", repLayout ? "--full" : "--charisma"]);
                     if (pid) await waitForProcessToComplete(ns, pid);
                     stanekLaunched = false; // charge the new layout
                 }
@@ -1224,7 +1226,9 @@ export async function main(ns) {
             hackingStanekChecked = true;
             try {
                 const ids = await getNsDataThroughFile(ns, "ns.stanek.activeFragments().map((f) => f.id)", "/Temp/stanek-active-ids.txt");
-                if (!ids.includes(0) || ids.some((id) => id < 100 && id !== 0 && id !== 1 && id !== 18)) { // (18: charisma beside the pair)
+                // (the --full layout already holds the hacking pair with full rings: keep it and its charges)
+                const fullLayout = [0, 1, 18, 25, 28].every((id) => ids.includes(id));
+                if (!fullLayout && (!ids.includes(0) || ids.some((id) => id < 100 && id !== 0 && id !== 1 && id !== 18))) { // (18: charisma beside the pair)
                     log(ns, `INFO: The Red Pill is installed: switching Stanek's Gift to the hacking-only layout.`, true);
                     if (findScript("stanek.js")) await killScript(ns, "stanek.js");
                     const pid = launchScriptHelper(ns, "stanek.js.create.js", ["--clear", "--hacking"]);
