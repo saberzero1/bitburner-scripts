@@ -119,7 +119,7 @@ const LAB_GRID = {
     th3_l4byr1nth: [21, 13], cru3l_l4byr1nth: [29, 21], m3rc1l3ss_l4byr1nth: [41, 25], ub3r_l4byr1nth: [61, 41],
     et3rn4l_l4byr1nth: [61, 41], end13ss_l4byr1nth: [61, 41], f1n4l_l4byr1nth: [61, 41], b0nus_l4byr1nth: [61, 41],
 };
-const PROBE_VERSION = 73; // Must equal PROBE_VERSION in Remote/darknet-probe.js (bump both)
+const PROBE_VERSION = 74; // Must equal PROBE_VERSION in Remote/darknet-probe.js (bump both)
 
 /** Strip leading slash to match Bitburner's internal filename format (used by ns.ps()). */
 function normalizeFilename(path) {
@@ -3003,6 +3003,21 @@ function getFrontierSegment(state) {
     return segment;
 }
 
+/** Deepest probe depth, if it hasn't grown for FRONTIER_STALL_MS (else 0). Probes then also charge migrations of
+ * probe-carrying neighbours likely to land below it, inside the segment: in BN12.173-179 descent inside segments was
+ * the varying part of the deep installs (sd 2.4-3.3 min vs ~1 min for gap waits), e.g. probes sat at depth 27 for
+ * 7 min with no link down, while migration only charged servers within reach of the next gap (none qualified). */
+const FRONTIER_STALL_MS = 45_000;
+function getStalledFrontierDepth(state) {
+    let deepest = -1;
+    for (const [h, depth] of state.serverDepths) if (state.probeHosts?.has(h)) deepest = Math.max(deepest, depth);
+    const now = Date.now();
+    for (const r of state.reportedDepths?.values() ?? []) if (now - r.t <= 150_000) deepest = Math.max(deepest, r.depth);
+    const track = (state.frontierDepthTrack ??= { depth: -1, since: now });
+    if (deepest !== track.depth) Object.assign(track, { depth: deepest, since: now });
+    return deepest > 0 && now - track.since >= FRONTIER_STALL_MS ? deepest : 0;
+}
+
 /** The air gap row probes should carry servers across: the one after the deepest segment where we hold a server,
  * unless the unsolved labyrinth is already within reach. 0 = none. */
 function getFrontierGap(ns, state) {
@@ -3018,6 +3033,7 @@ async function writeProbeOptions(ns, options, state) {
     const labNeighbors = [...state.labyrinthNeighbors.values()].flatMap((set) => [...set]);
     const payload = {
         frontierGap: options["enable-migration"] ? getFrontierGap(ns, state) : 0,
+        frontierStallDepth: getStalledFrontierDepth(state),
         migrationRequests: collectMigrationRequests(ns, state),
         ...(await chooseWorkerMode(ns, options, state)),
         labNeighbors,

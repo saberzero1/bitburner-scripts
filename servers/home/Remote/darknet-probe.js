@@ -1,6 +1,6 @@
 // Must equal PROBE_VERSION in darknet.js: a probe started with another version exits at once (bumping only one side
 // left the darknet without probes for over an hour, 2026-11-16)
-const PROBE_VERSION = 73;
+const PROBE_VERSION = 74;
 
 // Port helpers: use ns.port (newer dev builds) and fall back to the older top-level functions.
 const portWrite = (ns, port, data) =>
@@ -1371,6 +1371,7 @@ function loadProbeOptions(ns, filePath) {
         workerStock: "",
         labNeighbors: [],
         frontierGap: 0,
+        frontierStallDepth: 0,
         migrationRequests: [],
     };
     try {
@@ -1396,6 +1397,7 @@ function loadProbeOptions(ns, filePath) {
             workerStock: typeof parsed.workerStock === "string" ? parsed.workerStock : "",
             labNeighbors: Array.isArray(parsed.labNeighbors) ? parsed.labNeighbors : [],
             frontierGap: Number(parsed.frontierGap) || 0,
+            frontierStallDepth: Number(parsed.frontierStallDepth) || 0,
             migrationRequests: Array.isArray(parsed.migrationRequests) ? parsed.migrationRequests : [],
             probeVersion: Number(parsed.probeVersion) || 0,
             playerCharisma: Number(parsed.playerCharisma) || 0,
@@ -1832,7 +1834,14 @@ async function attemptMigrationCharging(ns, optionsFile, hostname) {
             if (typeof depth !== "number" || depth >= gap || typeof details.difficulty !== "number") { why.pastGap++; continue; }
             const chance = Math.max(0, Math.min(7, details.difficulty + 4 - gap)) / 7;
             maxChance = Math.max(maxChance, chance);
-            if (chance < MIGRATION_MIN_CHANCE || (best && chance <= best.chance)) { why.lowChance++; continue; }
+            // Inside the segment, while the deepest probe is stalled: carry a probe below it (same landing window,
+            // aiming one row past the stalled depth). Gap candidates always rank first.
+            const stall = options.frontierStallDepth;
+            const inSegChance = stall && depth <= stall && stall + 1 < gap
+                ? Math.max(0, Math.min(7, details.difficulty + 4 - (stall + 1))) / 7 : 0;
+            const inSeg = chance < MIGRATION_MIN_CHANCE && inSegChance >= MIGRATION_MIN_CHANCE;
+            const rank = inSeg ? inSegChance : chance >= MIGRATION_MIN_CHANCE ? 1 + chance : 0;
+            if (rank === 0 || (best && rank <= best.rank)) { why.lowChance++; continue; }
             // Only servers that carry a probe across (cracked, probe running)
             let hasRoot = false;
             try {
@@ -1841,7 +1850,7 @@ async function attemptMigrationCharging(ns, optionsFile, hostname) {
             if (!hasRoot) { why.noRoot++; continue; }
             const targetProcs = (await nsPs(ns, target)) || [];
             if (!targetProcs.some((p) => /darknet-probe/.test(p.filename))) { why.noProbe++; continue; }
-            best = { target, depth, chance };
+            best = { target, depth, chance: inSeg ? inSegChance : chance, rank, inSeg };
         }
         // RAM we could use, counting our worker's (it is paused only if a migration actually starts)
         const workerRam = procs.filter((p) => /darknet-worker-/.test(p.filename)).reduce((t, p) => t + p.threads * WORKER_THREAD_RAM, 0);
@@ -1863,7 +1872,8 @@ async function attemptMigrationCharging(ns, optionsFile, hostname) {
             if (threads < 1) return;
             ns.write(MIGRATION_HELPER, MIGRATION_HELPER_SOURCE, "w");
             const pid = ns.exec(MIGRATION_HELPER, host, threads, threads, target);
-            if (pid) portWrite(ns, 25, JSON.stringify({ t: Date.now(), type: "migrate", host, target, depth, gap, threads, chance: +best.chance.toFixed(2) })); // metrics
+            if (pid) portWrite(ns, 25, JSON.stringify({ t: Date.now(), type: "migrate", host, target, depth, gap, threads, chance: +best.chance.toFixed(2),
+                ...(best.inSeg ? { inSeg: options.frontierStallDepth } : {}) })); // metrics
             if (pid) ns.print(`Migrating ${target} (depth ${depth}, gap at ${gap}, ~${Math.round(best.chance * 100)}% to cross) with ${threads} threads`);
         }
     } catch (err) {
