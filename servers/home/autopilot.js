@@ -1200,10 +1200,15 @@ export async function main(ns) {
             charismaStanekChecked = true;
             try {
                 const ids = await getNsDataThroughFile(ns, "ns.stanek.activeFragments().map((f) => f.id)", "/Temp/stanek-active-ids.txt");
-                if (!ids.includes(18) || ids.some((id) => id < 100 && id !== 18)) { // (charisma alone: charismaLayouts)
-                    log(ns, `INFO: Switching Stanek's Gift to the charisma layout (charisma gates the labyrinths).`, true);
+                // Where no labyrinth gives The Red Pill (BN8, BN12 since game v3.0.2) it costs 2.5M x 1.02^level Daedalus
+                // rep: add the reputation fragment (and the hacking pair, for hacking work) beside the charisma ring when
+                // the grid fits them (stanek.js.create.js --rep falls back to --charisma otherwise)
+                const repLayout = [8, 12].includes(resetInfo.currentNode);
+                const want = repLayout ? [0, 1, 18, 25] : [18];
+                if (want.some((id) => !ids.includes(id)) || ids.some((id) => id < 100 && !want.includes(id))) {
+                    log(ns, `INFO: Switching Stanek's Gift to the ${repLayout ? "reputation" : "charisma"} layout.`, true);
                     if (findScript("stanek.js")) await killScript(ns, "stanek.js");
-                    const pid = launchScriptHelper(ns, "stanek.js.create.js", ["--clear", "--charisma"]);
+                    const pid = launchScriptHelper(ns, "stanek.js.create.js", ["--clear", repLayout ? "--rep" : "--charisma"]);
                     if (pid) await waitForProcessToComplete(ns, pid);
                     stanekLaunched = false; // charge the new layout
                 }

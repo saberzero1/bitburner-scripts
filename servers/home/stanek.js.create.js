@@ -6,6 +6,7 @@ const argsSchema = [
     ["force-height", null], // Force the layout less than or equal to the specified height
     ["hacking", false], // Place a hacking-only layout (the two hacking fragments ringed by boosters), for after The Red Pill
     ["charisma", false], // Before The Red Pill: the charisma fragment (id 18, power 3) alone, ringed by boosters (charismaLayouts)
+    ["rep", false], // Before The Red Pill where no labyrinth gives it: hacking pair + charisma + reputation (id 25), each ringed (composeRepLayout); falls back to --charisma on small grids
 ];
 
 // After The Red Pill only hacking level matters. Both hacking fragments (the only ones that raise hacking skill) with as
@@ -93,6 +94,29 @@ const hackingLayouts = [
     // 13x13: boosters touching the hacking fragments 16 + charisma touching 6
     { height: 13, width: 13, boosters: 16, fragments: [{"id": 0, "x": 6, "y": 3, "rotation": 1}, {"id": 1, "x": 7, "y": 8, "rotation": 0}, {"id": 103, "x": 7, "y": 6, "rotation": 2}, {"id": 106, "x": 5, "y": 5, "rotation": 3}, {"id": 103, "x": 4, "y": 1, "rotation": 2}, {"id": 105, "x": 6, "y": 10, "rotation": 0}, {"id": 105, "x": 8, "y": 2, "rotation": 0}, {"id": 104, "x": 10, "y": 9, "rotation": 1}, {"id": 103, "x": 4, "y": 4, "rotation": 1}, {"id": 103, "x": 2, "y": 2, "rotation": 2}, {"id": 101, "x": 3, "y": 8, "rotation": 2}, {"id": 105, "x": 7, "y": 1, "rotation": 0}, {"id": 102, "x": 9, "y": 7, "rotation": 2}, {"id": 103, "x": 8, "y": 5, "rotation": 2}, {"id": 106, "x": 9, "y": 10, "rotation": 0}, {"id": 105, "x": 5, "y": 9, "rotation": 0}, {"id": 18, "x": 1, "y": 4, "rotation": 0}, {"id": 101, "x": 0, "y": 1, "rotation": 3}, {"id": 103, "x": 3, "y": 4, "rotation": 3}, {"id": 103, "x": 1, "y": 6, "rotation": 1}, {"id": 101, "x": 1, "y": 0, "rotation": 3}, {"id": 103, "x": 0, "y": 6, "rotation": 3}] },
 ];
+// The reputation fragment (id 25, power 0.5: faction and company rep) ringed by boosters (tools/stanek-hacking-layouts.py
+// fragdefs.json out.json 25). Since game v3.0.2 BN12's labyrinths give no Red Pill: Daedalus wants 2.5M x 1.02^level rep
+// (90M at BN12.181) with faction work rep x1/1.02^level, while Stanek's power grows x1.02^level, so this fragment is the
+// one rep lever that keeps pace.
+// 8x8: 9 boosters touching rep
+const repRing = {"height": 8, "width": 8, "boosters": 9, "fragments": [{"id": 25, "x": 3, "y": 3, "rotation": 0}, {"id": 105, "x": 1, "y": 5, "rotation": 0}, {"id": 106, "x": 3, "y": 1, "rotation": 1}, {"id": 105, "x": 0, "y": 1, "rotation": 1}, {"id": 103, "x": 6, "y": 1, "rotation": 1}, {"id": 100, "x": 4, "y": 5, "rotation": 3}, {"id": 100, "x": 0, "y": 3, "rotation": 3}, {"id": 106, "x": 5, "y": 4, "rotation": 2}, {"id": 103, "x": 5, "y": 0, "rotation": 1}, {"id": 105, "x": 1, "y": 0, "rotation": 1}]};
+
+/** Big grids (BN12's extra size grows with level: 25x24 at BN12.181) fit separate rings: the 12x12 hacking pair (its
+ * charisma dropped), the 8-booster charisma ring and the rep ring side by side. Each fragment keeps its full booster ring,
+ * and spreading charges over more fragments costs little (the charge count enters with exponent 0.07). */
+function composeRepLayout(width, height) {
+    const hack = hackingLayouts.find((l) => l.width === 12 && l.height === 12);
+    const cha = charismaLayouts.find((l) => l.width === 8 && l.height === 7);
+    if (!hack || !cha || !repRing) return null;
+    const needW = 12 + 1 + Math.max(cha.width, repRing.width), needH = Math.max(12, cha.height + 1 + repRing.height);
+    if (width < needW || height < needH) return null;
+    const shift = (frags, dx, dy) => frags.map((f) => ({ ...f, x: f.x + dx, y: f.y + dy }));
+    return {
+        width: needW, height: needH, boosters: hack.boosters + cha.boosters + repRing.boosters,
+        fragments: [...hack.fragments.filter((f) => f.id !== 18), ...shift(cha.fragments, 13, 0), ...shift(repRing.fragments, 13, cha.height + 1)],
+    };
+}
+
 export function autocomplete(data, args) {
     data.flags(argsSchema);
     return [];
@@ -124,6 +148,11 @@ export async function main(ns) {
     const width =
         options["force-width"] ||
         (await getNsDataThroughFile(ns, "ns.stanek.giftWidth()"));
+    const composed = options["rep"] ? composeRepLayout(width, height) : null;
+    if (options["rep"] && !composed) {
+        log(ns, `INFO: The ${width}x${height} Stanek grid is too small for the reputation layout; using the charisma layout.`);
+        options["charisma"] = true;
+    }
     const ringed = options["hacking"] || options["charisma"];
     const usableLayouts = (options["hacking"] ? hackingLayouts : options["charisma"] ? charismaLayouts : layouts).filter(
         (l) => l.height <= height && l.width <= width,
@@ -140,6 +169,7 @@ export async function main(ns) {
             l1.width -
             (height - l2.height + width - l2.width),
     )[0];
+    if (composed) bestLayout = composed;
     if (!bestLayout)
         return log(ns, `WARNING: No ${options["hacking"] ? "hacking " : ""}layout fits a ${width}x${height} Stanek grid.`, true, "warning");
     log(
